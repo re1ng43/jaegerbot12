@@ -1,6 +1,6 @@
 const channels = require('./log-channels.json');
 
-module.exports = function registerServerLogs(client, guildId, memberRoleUpdate) {
+module.exports = function registerServerLogs(client, guildId, auditEvents) {
     async function send(destination, title, ...lines) {
         return sendCard(destination, { title, description: lines.join('\n').slice(0, 4096) });
     }
@@ -35,16 +35,15 @@ module.exports = function registerServerLogs(client, guildId, memberRoleUpdate) 
     const userLabel = (user, id) => user ? `${user.username} (<@${id}>)` : memberLabel(id);
     const namedChannel = (channel, id) => channel ? `${channel.name} (<#${id}>)` : channelLabel(id);
 
-    async function findRoleEditor(member, added, removed) {
+    const inline = value => value == null || value === ''
+        ? '—' : String.fromCharCode(96) + String(value).slice(0, 680).replace(/`/g, 'ˋ').replace(/[\r\n]/g, ' ') + String.fromCharCode(96);
+
+    async function findEditor(member, type, matchesChanges) {
         try {
-            const { entries } = await member.guild.fetchAuditLogs({ type: memberRoleUpdate, limit: 8 });
+            const { entries } = await member.guild.fetchAuditLogs({ type, limit: 8 });
             const entry = entries.find(candidate => {
                 if (candidate.targetId !== member.id || Math.abs(Date.now() - candidate.createdTimestamp) > 10000) return false;
-                const matches = (key, roles) => {
-                    const ids = candidate.changes?.find(change => change.key === key)?.new ?? [];
-                    return Array.isArray(ids) && ids.length === roles.size && ids.every(role => roles.has(role.id));
-                };
-                return matches('$add', added) && matches('$remove', removed);
+                return matchesChanges(candidate.changes ?? []);
             });
             return entry?.executorId ? userLabel(entry.executor, entry.executorId) : 'Не определён';
         } catch {
@@ -59,13 +58,23 @@ module.exports = function registerServerLogs(client, guildId, memberRoleUpdate) 
         const description = `**Участник:** ${userLabel(after.user, after.id)}`;
         const avatar = thumbnail(after.user);
         if (before.nickname !== after.nickname) {
+            const editor = await findEditor(after, auditEvents.MemberUpdate, changes =>
+                changes.some(change => change.key === 'nick' &&
+                    (change.old ?? null) === before.nickname && (change.new ?? null) === after.nickname));
             await sendCard('rolesAndNicknames', {
-                title: '✏️ Изменение ника участника', color: 0xffffff, ...avatar, description,
-                fields: [{ name: 'Изменение ника', value: `${before.nickname ?? '—'} → ${after.nickname ?? '—'}` }]
+                title: '✏️ Изменение участника', color: 0xffffff, ...avatar,
+                description: `${description}\n**Редактировал:** ${editor}`,
+                fields: [{ name: 'Изменён `Никнейм`', value: `🖍️ было: ${inline(before.nickname)}\n🖊️ стало: ${inline(after.nickname)}` }]
             });
         }
         if (!added.size && !removed.size) return;
-        const editor = await findRoleEditor(after, added, removed);
+        const editor = await findEditor(after, auditEvents.MemberRoleUpdate, changes => {
+            const matches = (key, roles) => {
+                const changed = changes.find(change => change.key === key)?.new ?? [];
+                return Array.isArray(changed) && changed.length === roles.size && changed.every(role => roles.has(role.id));
+            };
+            return matches('$add', added) && matches('$remove', removed);
+        });
         const changes = [
             ...added.map(role => `➕ Добавлена ${roleLabel(role)}`),
             ...removed.map(role => `➖ Снята ${roleLabel(role)}`)
@@ -84,20 +93,15 @@ module.exports = function registerServerLogs(client, guildId, memberRoleUpdate) 
         const connected = Boolean(after.channelId);
         const from = namedChannel(before.channel, before.channelId);
         const to = namedChannel(after.channel, after.channelId);
-        const channel = moved ? `${from} → ${to}` : connected ? to : from;
-        const title = moved ? '🔁 Переход между голосовыми каналами'
+        const location = moved ? `**Откуда:** ${from}\n**Куда:** ${to}` : `**Канал:** ${connected ? to : from}`;
+        const title = moved ? '👥 Перемещение между голосовыми каналами'
             : connected ? '🔊 Подключение к голосовому каналу' : '🔇 Отключение от голосового канала';
         return sendCard('voice', {
-            title, color: moved ? 0x3498db : connected ? 0x2ecc71 : 0xed1c24,
+            title, color: moved ? 0xffffff : connected ? 0x2ecc71 : 0xed1c24,
             ...thumbnail(after.member?.user),
-            description: `**Участник:** ${userLabel(after.member?.user, after.id)}\n**Канал:** ${channel}`
+            description: `**Участник:** ${userLabel(after.member?.user, after.id)}\n${location}`
         });
     });
-
-    function messageDetails(message) {
-        return [`Канал: ${channelLabel(message.channelId)}`, `Сообщение: ${message.id}`,
-            `Автор: ${message.author ? memberLabel(message.author.id) : 'нет в кэше'}`];
-    }
 
     client.on('messageDelete', message => {
         if (message.guildId !== guildId || message.author?.bot || Object.values(channels).includes(message.channelId)) return;
@@ -119,7 +123,16 @@ module.exports = function registerServerLogs(client, guildId, memberRoleUpdate) 
     client.on('messageUpdate', (before, after) => {
         if (after.guildId !== guildId || after.author?.bot || Object.values(channels).includes(after.channelId)) return;
         if (!after.editedTimestamp || before.editedTimestamp === after.editedTimestamp) return;
-        return send('messages', 'Сообщение изменено', ...messageDetails(after), after.url);
+        if (typeof before.content === 'string' && before.content === after.content) return;
+        return sendCard('messages', {
+            title: '✏️ Изменение сообщения', color: 0xffffff, ...thumbnail(after.author),
+            description: `**Автор:** ${after.author ? userLabel(after.author, after.author.id) : 'Неизвестен'}\n**Канал:** ${namedChannel(after.channel, after.channelId)}`,
+            fields: [
+                { name: '🖍️ было:', value: before.partial ? 'Содержание отсутствует в кэше.' : inline(before.content) },
+                { name: '🖊️ стало:', value: inline(after.content) },
+                { name: 'Ссылка на сообщение:', value: `[Перейти к сообщению](${after.url})` }
+            ]
+        });
     });
 
     client.on('channelCreate', channel => {

@@ -1421,5 +1421,5 @@ client.on('voiceStateUpdate', async (oldState, newState) => {
     }
 });
 
-require('./server-logs')(client, GUILD_ID, AuditLogEvent.MemberRoleUpdate);
+require('./server-logs')(client, GUILD_ID, AuditLogEvent);
 client.login(process.env.TOKEN);
