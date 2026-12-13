@@ -1,4 +1,4 @@
-const { Client, GatewayIntentBits, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, PermissionsBitField, ChannelType, StringSelectMenuBuilder, StringSelectMenuOptionBuilder } = require('discord.js');
+const { Client, GatewayIntentBits, Partials, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, PermissionsBitField, ChannelType, StringSelectMenuBuilder, StringSelectMenuOptionBuilder } = require('discord.js');
 const fs = require('fs');
 require('dotenv').config();
 
@@ -9,7 +9,7 @@ const client = new Client({ intents: [
     GatewayIntentBits.MessageContent,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.GuildPresences
-] });
+], partials: [Partials.Message] });
 
 client.setMaxListeners(25);
 
@@ -36,11 +36,10 @@ const VACATION_CHANNEL_ID = process.env.VACATION_CHANNEL_ID;
 const VACATION_LOG_CHANNEL_ID = process.env.VACATION_LOG_CHANNEL_ID;
 
 const RECRUIT_REPORT_CHANNEL_ID = process.env.RECRUIT_REPORT_CHANNEL_ID;
-const RECRUIT_LOG_CHANNEL_ID = process.env.RECRUIT_LOG_CHANNEL_ID;
+const RECRUIT_LOG_CHANNEL_ID = require('./log-channels.json').recruit;
 const PAYMENTS_CHANNEL_ID = process.env.PAYMENTS_CHANNEL_ID;
 
 // ========== НОВЫЕ КАНАЛЫ ДЛЯ ЛОГОВ И ЗАЯВОК ==========
-const SERVER_LOG_CHANNEL_ID = process.env.SERVER_LOG_CHANNEL_ID || 'ID_КАНАЛА_ЛОГОВ'; // Сюда пишутся логи сервера
 const APPLICATION_RESULT_CHANNEL_ID = process.env.APPLICATION_RESULT_CHANNEL_ID || 'ID_КАНАЛА_ЗАЯВОК'; // Сюда идут итоги заявок
 
 // ========== РОЛИ ==========
@@ -1422,4 +1421,5 @@ client.on('voiceStateUpdate', async (oldState, newState) => {
     }
 });
 
+require('./server-logs')(client, GUILD_ID);
 client.login(process.env.TOKEN);
