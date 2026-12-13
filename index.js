@@ -1,4 +1,4 @@
-const { Client, GatewayIntentBits, Partials, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, PermissionsBitField, ChannelType, StringSelectMenuBuilder, StringSelectMenuOptionBuilder } = require('discord.js');
+const { Client, GatewayIntentBits, AuditLogEvent, Partials, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, PermissionsBitField, ChannelType, StringSelectMenuBuilder, StringSelectMenuOptionBuilder } = require('discord.js');
 const fs = require('fs');
 require('dotenv').config();
 
@@ -1421,5 +1421,5 @@ client.on('voiceStateUpdate', async (oldState, newState) => {
     }
 });
 
-require('./server-logs')(client, GUILD_ID);
+require('./server-logs')(client, GUILD_ID, AuditLogEvent.MemberRoleUpdate);
 client.login(process.env.TOKEN);
