@@ -103,32 +103,57 @@ module.exports = function registerServerLogs(client, guildId, auditEvents) {
         });
     });
 
+    const recentTexts = new Map();
+    const maxRecentTexts = 5000;
+
+    function canLogMessage(message) {
+        return message.guildId === guildId && !message.author?.bot &&
+            !Object.values(channels).includes(message.channelId);
+    }
+
+    function rememberText(message) {
+        if (typeof message.content !== 'string') return;
+        recentTexts.delete(message.id);
+        recentTexts.set(message.id, { content: message.content, author: message.author });
+        if (recentTexts.size > maxRecentTexts) recentTexts.delete(recentTexts.keys().next().value);
+    }
+
+    client.on('messageCreate', message => {
+        if (canLogMessage(message)) rememberText(message);
+    });
+
     client.on('messageDelete', message => {
-        if (message.guildId !== guildId || message.author?.bot || Object.values(channels).includes(message.channelId)) return;
-        const body = message.content?.trim().replace(/`/g, 'ˋ');
+        if (!canLogMessage(message)) return;
+        const saved = recentTexts.get(message.id);
+        recentTexts.delete(message.id);
+        const author = message.author ?? saved?.author;
+        const body = (message.content ?? saved?.content)?.trim().replace(/`/g, 'ˋ');
         const fence = String.fromCharCode(96).repeat(3);
         const content = body ? fence + '\n' + body.slice(0, 1000) + (body.length > 1000 ? '…' : '') + '\n' + fence
-            : message.partial ? 'Содержание отсутствует в кэше.' : 'Текст отсутствует.';
+            : message.partial && !saved ? 'Бот не видел сообщение до удаления.' : 'Текст отсутствует.';
         return sendCard('messages', {
-            title: '🗑️ Удаление сообщения', color: 0xed1c24, ...thumbnail(message.author),
-            description: `**Автор:** ${message.author ? userLabel(message.author, message.author.id) : 'Неизвестен'}\n**Канал:** ${namedChannel(message.channel, message.channelId)}`,
+            title: '🗑️ Удаление сообщения', color: 0xed1c24, ...thumbnail(author),
+            description: `**Автор:** ${author ? userLabel(author, author.id) : 'Неизвестен'}\n**Канал:** ${namedChannel(message.channel, message.channelId)}`,
             fields: [{ name: 'Содержание сообщения', value: content }]
         });
     });
     client.on('messageDeleteBulk', (messages, channel) => {
         if (channel.guildId !== guildId || Object.values(channels).includes(channel.id)) return;
+        for (const id of messages.keys()) recentTexts.delete(id);
         return send('messages', 'Массовое удаление сообщений', `Канал: ${channelLabel(channel.id)}`,
             `Количество: ${messages.size}`);
     });
     client.on('messageUpdate', (before, after) => {
-        if (after.guildId !== guildId || after.author?.bot || Object.values(channels).includes(after.channelId)) return;
+        if (!canLogMessage(after)) return;
+        const previousText = before.content ?? recentTexts.get(after.id)?.content;
+        rememberText(after);
         if (!after.editedTimestamp || before.editedTimestamp === after.editedTimestamp) return;
-        if (typeof before.content === 'string' && before.content === after.content) return;
+        if (typeof previousText === 'string' && previousText === after.content) return;
         return sendCard('messages', {
             title: '✏️ Изменение сообщения', color: 0xffffff, ...thumbnail(after.author),
             description: `**Автор:** ${after.author ? userLabel(after.author, after.author.id) : 'Неизвестен'}\n**Канал:** ${namedChannel(after.channel, after.channelId)}`,
             fields: [
-                { name: '🖍️ было:', value: before.partial ? 'Содержание отсутствует в кэше.' : inline(before.content) },
+                { name: '🖍️ было:', value: typeof previousText === 'string' ? inline(previousText) : 'Бот не видел сообщение до изменения.' },
                 { name: '🖊️ стало:', value: inline(after.content) },
                 { name: 'Ссылка на сообщение:', value: `[Перейти к сообщению](${after.url})` }
             ]
