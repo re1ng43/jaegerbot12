@@ -1120,7 +1120,8 @@ client.on('interactionCreate', async interaction => {
     }
     
     if (interaction.commandName === 'capt_create') {
-        if (!hasStaffRole(interaction.member)) return interaction.reply({ content: `${EMOTE_CROSS} Нет прав!`, flags: 64 });
+        const canCreateCapt = hasStaffRole(interaction.member) || interaction.memberPermissions?.has(PermissionsBitField.Flags.ManageEvents);
+        if (!canCreateCapt) return interaction.reply({ content: `${EMOTE_CROSS} Нет прав!`, flags: 64 });
         const eventName = interaction.options.getString('event_name');
         const time = interaction.options.getString('time');
         const maxPlayers = interaction.options.getInteger('max_players');
